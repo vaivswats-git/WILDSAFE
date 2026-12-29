@@ -1,9 +1,29 @@
-
+import logging
+from logging.handlers import RotatingFileHandler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pathlib import Path
 from datetime import datetime
+LOG_DIR = Path("logs")
+LOG_DIR.mkdir(exist_ok=True)
+
+logger = logging.getLogger("WILDSAFE")
+logger.setLevel(logging.INFO)
+
+handler = RotatingFileHandler(
+    LOG_DIR / "wildsafe.log",
+    maxBytes=1_000_000,
+    backupCount=3
+)
+
+handler.setFormatter(
+    logging.Formatter(
+        "%(asctime)s - %(levelname)s - %(message)s"
+    )
+)
+
+logger.addHandler(handler)
 import json
 import camera_service
 from alerts.alarm_system import set_alarm_preference
@@ -77,13 +97,24 @@ def get_detections():
 
 @app.post("/detections")
 def create_detection(record: dict):
-    record.setdefault("timestamp", datetime.now().isoformat())
-    save_detection(record)
+    try:
+        record.setdefault("timestamp", datetime.now().isoformat())
+        save_detection(record)
 
-    return {
-        "message": "Detection saved",
-        "record": record
-    }
+        logger.info(
+            "Detection recorded: %s in %s",
+            record.get("animal"),
+            record.get("zone")
+        )
+
+        return {
+            "message": "Detection saved",
+            "record": record
+        }
+
+    except Exception as e:
+        logger.error("Detection save failed: %s", e)
+        raise
 
 
 # Alert endpoints
@@ -94,13 +125,24 @@ def get_alerts():
 
 @app.post("/alerts")
 def create_alert(record: dict):
-    record.setdefault("timestamp", datetime.now().isoformat())
-    save_alert(record)
+    try:
+        record.setdefault("timestamp", datetime.now().isoformat())
+        save_alert(record)
 
-    return {
-        "message": "Alert saved",
-        "record": record
-    }
+        logger.warning(
+            "Alert generated: %s in %s",
+            record.get("animal"),
+            record.get("zone")
+        )
+
+        return {
+            "message": "Alert saved",
+            "record": record
+        }
+
+    except Exception as e:
+        logger.error("Alert save failed: %s", e)
+        raise
 
 
 # Camera endpoints

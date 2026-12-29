@@ -1,0 +1,12 @@
+
+venv/
+__pycache__/
+*.pyc
+.git/
+.gitignore
+dataset/
+mlruns/
+*.db
+*.log
+runs/
+.DS_Store
