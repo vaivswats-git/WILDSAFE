@@ -12,6 +12,8 @@ import {
   ShieldAlert,
   ChevronDown
 } from "lucide-react";
+const API_URL = "https://wildsafe-1.onrender.com";
+
 
 function DetectionHistory({ detections: initialDetections, onNavigate }) {
   const [detections, setDetections] = useState(initialDetections || []);
@@ -29,7 +31,7 @@ function DetectionHistory({ detections: initialDetections, onNavigate }) {
     const fetchDetections = async () => {
       try {
         const response = await fetch(
-          "http://127.0.0.1:8000/detections"
+          "https://wildsafe-1.onrender.com/detections"
         );
 
         if (!response.ok) {
