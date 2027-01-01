@@ -11,6 +11,7 @@ import {
   AlertTriangle,
   CheckCircle2
 } from "lucide-react";
+const API_URL = "https://wildsafe-1.onrender.com";
 
 function Alerts({ preference = "life", onNavigate }) {
   const [alerts, setAlerts] = useState([]);
