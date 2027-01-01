@@ -24,9 +24,8 @@ function Alerts({ preference = "life", onNavigate }) {
 
     const fetchAlerts = async () => {
       try {
-        const response = await fetch(
-          "http://127.0.0.1:8000/alerts"
-        );
+        const response = await fetch(`${API_URL}/alerts`);
+        
 
         if (!response.ok) {
           throw new Error("Unable to retrieve alerts.");
