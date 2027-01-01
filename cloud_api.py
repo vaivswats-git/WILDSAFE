@@ -3,12 +3,13 @@ from pydantic import BaseModel
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from ultralytics import YOLO
 import numpy as np
 import cv2
 import json
 import logging
+import uuid
 
 app = FastAPI(title="WILDSAFE Cloud API")
 
@@ -33,6 +34,12 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("WILDSAFE")
 
 model = None
+
+recent_alerts = {}
+ALERT_COOLDOWN = 30
+
+CROP_ANIMALS = ["deer", "elephant"]
+LIFE_ANIMALS = ["elephant", "lion", "tiger"]
 
 
 def get_model():
@@ -64,6 +71,48 @@ def save_record(file_path, record):
 
     with open(file_path, "w", encoding="utf-8") as file:
         json.dump(records, file, indent=4)
+
+
+def generate_alert(animal, category, confidence):
+    now = datetime.now()
+    key = f"{animal.lower()}_{category}"
+
+    previous = recent_alerts.get(key)
+
+    if previous and now - previous < timedelta(seconds=ALERT_COOLDOWN):
+        return False
+
+    risk = 80 if animal.lower() in ["lion", "tiger"] else 65
+
+    if category == "crop":
+        message = f"{animal} detected. Potential crop damage risk."
+        action = "Monitor the area and protect nearby crops."
+        life_risk = None
+        crop_risk = risk
+    else:
+        message = f"{animal} detected. Potential life safety risk."
+        action = "Maintain a safe distance and avoid approaching the animal."
+        life_risk = risk
+        crop_risk = None
+
+    record = {
+        "id": str(uuid.uuid4()),
+        "animal": animal,
+        "category": category,
+        "confidence": round(confidence, 4),
+        "lifeRisk": life_risk,
+        "cropRisk": crop_risk,
+        "zone": "Zone unavailable",
+        "message": message,
+        "action": action,
+        "timestamp": now.isoformat()
+    }
+
+    save_record(ALERTS_FILE, record)
+    recent_alerts[key] = now
+
+    logger.warning("Alert generated: %s - %s", animal, category)
+    return True
 
 
 @app.get("/")
@@ -98,14 +147,16 @@ async def detect_frame(file: UploadFile = File(...)):
         )
 
         detections = []
+        new_alerts = []
 
         for result in results:
             for box in result.boxes:
                 class_id = int(box.cls[0])
                 confidence = float(box.conf[0])
+                animal = result.names[class_id]
 
                 detections.append({
-                    "animal": result.names[class_id],
+                    "animal": animal,
                     "confidence": round(confidence, 4),
                     "box": [
                         round(float(x), 2)
@@ -113,11 +164,30 @@ async def detect_frame(file: UploadFile = File(...)):
                     ]
                 })
 
-        return {"detections": detections}
+                animal_lower = animal.lower()
+
+                if animal_lower in LIFE_ANIMALS:
+                    if generate_alert(animal, "life", confidence):
+                        new_alerts.append({
+                            "animal": animal,
+                            "category": "life"
+                        })
+
+                if animal_lower in CROP_ANIMALS:
+                    if generate_alert(animal, "crop", confidence):
+                        new_alerts.append({
+                            "animal": animal,
+                            "category": "crop"
+                        })
+
+        return {
+            "detections": detections,
+            "new_alerts": new_alerts
+        }
 
     except HTTPException:
         raise
-    except Exception as error:
+    except Exception:
         logger.exception("YOLO inference failed")
         raise HTTPException(500, "YOLO inference failed")
 
