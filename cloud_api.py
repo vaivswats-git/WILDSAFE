@@ -1,4 +1,4 @@
-
+from pydantic import BaseModel
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pathlib import Path
@@ -78,3 +78,24 @@ def create_alert(record: dict):
     save_record(ALERTS_FILE, record)
     logger.warning("Alert generated: %s", record.get("animal"))
     return {"message": "Alert saved", "record": record}
+
+class PreferenceRequest(BaseModel):
+    preference: str
+
+alarm_preference = "life"
+
+@app.post("/alarm/preference")
+def update_alarm_preference(data: PreferenceRequest):
+    global alarm_preference
+
+    if data.preference not in ["life", "crop", "both"]:
+        return {"status": "error", "message": "Invalid preference"}
+
+    alarm_preference = data.preference
+
+    logger.info("Alarm preference updated: %s", alarm_preference)
+
+    return {
+        "status": "success",
+        "preference": alarm_preference
+    }

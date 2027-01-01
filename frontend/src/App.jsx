@@ -11,6 +11,7 @@ import "./App.css";
 import SafetyInstructions from "./pages/SafetyInstructions";
 import EmergencyContacts from "./pages/EmergencyContacts";
 import Intro from "./pages/Intro";
+const API_URL = "https://wildsafe-1.onrender.com";
 
 function App() {
   const [page, setPage] = useState("intro");
@@ -20,7 +21,7 @@ function App() {
 
   // Sync the default preference with the backend
   useEffect(() => {
-    fetch("http://127.0.0.1:8000/alarm/preference", {
+    fetch(`${API_URL}/alarm/preference`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json"
@@ -40,7 +41,7 @@ function App() {
 
     try {
       const response = await fetch(
-        "http://127.0.0.1:8000/alarm/preference",
+        `${API_URL}/alarm/preference`,
         {
           method: "POST",
           headers: {
