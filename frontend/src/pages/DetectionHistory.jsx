@@ -30,9 +30,7 @@ function DetectionHistory({ detections: initialDetections, onNavigate }) {
 
     const fetchDetections = async () => {
       try {
-        const response = await fetch(
-          "https://wildsafe-1.onrender.com/detections"
-        );
+        const response = await fetch(`${API_URL}/detections`);
 
         if (!response.ok) {
           throw new Error("Unable to retrieve detection records.");
