@@ -35,9 +35,12 @@ logger = logging.getLogger("WILDSAFE")
 
 model = None
 
+# Cooldown tracking
 recent_alerts = {}
+DETECTION_COOLDOWN = 30
 ALERT_COOLDOWN = 30
 
+# Prototype animal categories
 CROP_ANIMALS = ["deer", "elephant"]
 LIFE_ANIMALS = ["elephant", "lion", "tiger"]
 
@@ -48,6 +51,7 @@ def get_model():
     if model is None:
         if not MODEL_PATH.exists():
             raise HTTPException(500, "YOLO model not found")
+
         model = YOLO(str(MODEL_PATH))
 
     return model
@@ -59,13 +63,15 @@ def read_records(file_path):
 
     try:
         with open(file_path, "r", encoding="utf-8") as file:
-            return json.load(file)
+            data = json.load(file)
+            return data if isinstance(data, list) else []
     except (json.JSONDecodeError, OSError):
         return []
 
 
 def save_record(file_path, record):
     records = read_records(file_path)
+
     record.setdefault("timestamp", datetime.now().isoformat())
     records.append(record)
 
@@ -75,7 +81,7 @@ def save_record(file_path, record):
 
 def generate_alert(animal, category, confidence):
     now = datetime.now()
-    key = f"{animal.lower()}_{category}"
+    key = f"alert_{animal.lower()}_{category}"
 
     previous = recent_alerts.get(key)
 
@@ -89,6 +95,7 @@ def generate_alert(animal, category, confidence):
         action = "Monitor the area and protect nearby crops."
         life_risk = None
         crop_risk = risk
+
     else:
         message = f"{animal} detected. Potential life safety risk."
         action = "Maintain a safe distance and avoid approaching the animal."
@@ -111,22 +118,33 @@ def generate_alert(animal, category, confidence):
     save_record(ALERTS_FILE, record)
     recent_alerts[key] = now
 
-    logger.warning("Alert generated: %s - %s", animal, category)
+    logger.warning(
+        "Alert generated: %s - %s",
+        animal,
+        category
+    )
+
     return True
 
 
 @app.get("/")
 def home():
-    return {"message": "WILDSAFE Cloud API is running"}
+    return {
+        "message": "WILDSAFE Cloud API is running"
+    }
 
 
 @app.get("/health")
 def health():
-    return {"status": "online", "service": "WILDSAFE Cloud API"}
+    return {
+        "status": "online",
+        "service": "WILDSAFE Cloud API"
+    }
 
 
 @app.post("/detect-frame")
 async def detect_frame(file: UploadFile = File(...)):
+
     contents = await file.read()
 
     image = cv2.imdecode(
@@ -151,30 +169,72 @@ async def detect_frame(file: UploadFile = File(...)):
 
         for result in results:
             for box in result.boxes:
+
                 class_id = int(box.cls[0])
                 confidence = float(box.conf[0])
                 animal = result.names[class_id]
+                animal_lower = animal.lower()
 
-                detections.append({
+                now = datetime.now()
+
+                detection = {
+                    "id": str(uuid.uuid4()),
                     "animal": animal,
                     "confidence": round(confidence, 4),
+                    "risk": (
+                        80 if animal_lower in ["lion", "tiger"]
+                        else 65 if animal_lower == "elephant"
+                        else 40
+                    ),
+                    "zone": "Zone unavailable",
+                    "timestamp": now.isoformat(),
                     "box": [
                         round(float(x), 2)
                         for x in box.xyxy[0].tolist()
                     ]
-                })
+                }
 
-                animal_lower = animal.lower()
+                detections.append(detection)
 
+                # Save detection once per animal per cooldown
+                detection_key = f"detection_{animal_lower}"
+                previous = recent_alerts.get(detection_key)
+
+                if (
+                    not previous
+                    or now - previous >= timedelta(
+                        seconds=DETECTION_COOLDOWN
+                    )
+                ):
+                    save_record(DETECTIONS_FILE, detection)
+                    recent_alerts[detection_key] = now
+
+                    logger.info(
+                        "Detection saved: %s",
+                        animal
+                    )
+
+                # Life safety alert
                 if animal_lower in LIFE_ANIMALS:
-                    if generate_alert(animal, "life", confidence):
+
+                    if generate_alert(
+                        animal,
+                        "life",
+                        confidence
+                    ):
                         new_alerts.append({
                             "animal": animal,
                             "category": "life"
                         })
 
+                # Crop protection alert
                 if animal_lower in CROP_ANIMALS:
-                    if generate_alert(animal, "crop", confidence):
+
+                    if generate_alert(
+                        animal,
+                        "crop",
+                        confidence
+                    ):
                         new_alerts.append({
                             "animal": animal,
                             "category": "crop"
@@ -187,9 +247,13 @@ async def detect_frame(file: UploadFile = File(...)):
 
     except HTTPException:
         raise
+
     except Exception:
         logger.exception("YOLO inference failed")
-        raise HTTPException(500, "YOLO inference failed")
+        raise HTTPException(
+            500,
+            "YOLO inference failed"
+        )
 
 
 @app.get("/detections")
@@ -200,8 +264,16 @@ def get_detections():
 @app.post("/detections")
 def create_detection(record: dict):
     save_record(DETECTIONS_FILE, record)
-    logger.info("Detection recorded: %s", record.get("animal"))
-    return {"message": "Detection saved", "record": record}
+
+    logger.info(
+        "Detection recorded: %s",
+        record.get("animal")
+    )
+
+    return {
+        "message": "Detection saved",
+        "record": record
+    }
 
 
 @app.get("/alerts")
@@ -212,8 +284,16 @@ def get_alerts():
 @app.post("/alerts")
 def create_alert(record: dict):
     save_record(ALERTS_FILE, record)
-    logger.warning("Alert generated: %s", record.get("animal"))
-    return {"message": "Alert saved", "record": record}
+
+    logger.warning(
+        "Alert generated: %s",
+        record.get("animal")
+    )
+
+    return {
+        "message": "Alert saved",
+        "record": record
+    }
 
 
 class PreferenceRequest(BaseModel):
@@ -228,11 +308,17 @@ def update_alarm_preference(data: PreferenceRequest):
     global alarm_preference
 
     if data.preference not in ["life", "crop", "both"]:
-        return {"status": "error", "message": "Invalid preference"}
+        return {
+            "status": "error",
+            "message": "Invalid preference"
+        }
 
     alarm_preference = data.preference
 
-    logger.info("Alarm preference updated: %s", alarm_preference)
+    logger.info(
+        "Alarm preference updated: %s",
+        alarm_preference
+    )
 
     return {
         "status": "success",
