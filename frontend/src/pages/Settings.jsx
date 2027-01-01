@@ -1,6 +1,39 @@
-import { Settings as SettingsIcon, Camera, Shield, Bell, Save } from "lucide-react";
+
+import { useState } from "react";
+import {
+  Settings as SettingsIcon,
+  Camera,
+  Shield,
+  Bell,
+  Save
+} from "lucide-react";
+
+const STORAGE_KEY = "wildsafe_alarm_preference";
 
 function Settings() {
+  const [preference, setPreference] = useState(
+    () => localStorage.getItem(STORAGE_KEY) || "both"
+  );
+
+  const [soundEnabled, setSoundEnabled] = useState(
+    () => localStorage.getItem("wildsafe_sound_enabled") !== "false"
+  );
+
+  const [saved, setSaved] = useState(false);
+
+  const savePreferences = () => {
+    localStorage.setItem(STORAGE_KEY, preference);
+    localStorage.setItem(
+      "wildsafe_sound_enabled",
+      String(soundEnabled)
+    );
+
+    window.dispatchEvent(new Event("wildsafe-settings-updated"));
+
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2500);
+  };
+
   return (
     <section className="dashboard-main">
       <header className="page-header">
@@ -14,6 +47,7 @@ function Settings() {
       </header>
 
       <div className="settings-grid">
+
         <div className="settings-card">
           <div className="settings-heading">
             <Camera size={20} />
@@ -56,20 +90,33 @@ function Settings() {
             <h2>Notification Preferences</h2>
           </div>
 
-          <label className="setting-toggle">
-            <span>Crop Protection Alerts</span>
-            <input type="checkbox" defaultChecked />
+          <label htmlFor="alarm-preference">
+            Select alert category
           </label>
 
-          <label className="setting-toggle">
-            <span>Life Safety Alerts</span>
-            <input type="checkbox" defaultChecked />
-          </label>
+          <select
+            id="alarm-preference"
+            value={preference}
+            onChange={(e) => setPreference(e.target.value)}
+          >
+            <option value="life">Life Safety Only</option>
+            <option value="crop">Crop Protection Only</option>
+            <option value="both">Both</option>
+          </select>
 
           <label className="setting-toggle">
             <span>Sound Notifications</span>
-            <input type="checkbox" defaultChecked />
+            <input
+              type="checkbox"
+              checked={soundEnabled}
+              onChange={(e) => setSoundEnabled(e.target.checked)}
+            />
           </label>
+
+          <p className="settings-hint">
+            Life Safety alerts cover Elephant, Lion and Tiger.
+            Crop Protection alerts cover Deer and Elephant.
+          </p>
         </div>
 
         <div className="settings-card system-info">
@@ -77,16 +124,23 @@ function Settings() {
             <SettingsIcon size={20} />
             <h2>System Information</h2>
           </div>
+
           <p>Project: Wildlife–Human Conflict Mitigation System</p>
           <p>Detection: Custom YOLO Model</p>
           <p>Zone Tracking: ArUco Markers</p>
           <p>Environment: Prototype</p>
         </div>
+
       </div>
 
-      <button className="settings-save" onClick={() => alert("Settings UI saved for this session.")}>
-        <Save size={17} /> Save Preferences
+      <button
+        className="settings-save"
+        onClick={savePreferences}
+      >
+        <Save size={17} />
+        {saved ? "Preferences Saved" : "Save Preferences"}
       </button>
+
     </section>
   );
 }
